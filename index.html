@@ -192,6 +192,19 @@ label{color:var(--soft);font-size:13px}
 .invcard small{color:var(--soft)}
 #invUrl{flex:1;font-size:13px}
 #duelBtn{background:linear-gradient(#ffdf7a,#e0962c);color:#2a1600;font-size:16px;font-weight:700;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;box-shadow:0 0 10px #ffc94a;animation:dpulse 1.4s infinite}
+#tradeBtn{background:linear-gradient(#a8f0b4,#3fae5a);font-size:16px;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;box-shadow:0 0 10px #7be08a}
+#tradeBtn.wait{background:#20382a;box-shadow:none}
+.duelMini.trade{background:#7be08a}
+.tcols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tcol{background:#0b2a30;border:1px solid #1c4a49;border-radius:10px;padding:6px}
+.tcol.locked{border-color:#ffd25a;box-shadow:0 0 0 1px #ffd25a60 inset}
+.tcol h3{margin:0 0 6px;font-size:13px}
+.trg{grid-template-columns:repeat(4,44px)}
+.tgold{display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;flex-wrap:wrap}
+.tgold input{width:110px}
+.tstat{font-size:12px;color:#bfe9d8;margin:8px 0}
+.tbtns{display:flex;gap:6px;justify-content:flex-end;margin-bottom:6px}
+.tbag{max-height:150px;overflow:auto}.tbag p{grid-column:1/-1;margin:4px 0}
 #duelBtn.wait{background:#3a3020;color:#ffe27a;animation:none}
 @keyframes dpulse{50%{box-shadow:0 0 18px #ffe27a}}
 #duelHud{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:6;background:#140c02c8;border:1px solid #ffd25a;border-radius:10px;padding:4px 10px;text-align:center;pointer-events:none;min-width:260px}
@@ -319,6 +332,7 @@ kbd{font:600 11px Fredoka,system-ui;background:var(--line);color:var(--ink);bord
       <button id="camBtn">Kamera: Sederhana</button>
       <button id="autoBtn" aria-pressed="false" title="Auto memburu di sekitar tempat anda berdiri">Auto: Tutup</button>
       <button id="duelBtn" hidden aria-label="Cabar pemain berdekatan berduel">⚔</button>
+      <button id="tradeBtn" hidden aria-label="Trade dengan pemain berdekatan">🤝</button>
     </div>
     <div class="hud" id="menu" hidden>
       <button id="bagBtn" aria-label="Beg (B)">Beg<span>B</span></button>
@@ -382,6 +396,10 @@ kbd{font:600 11px Fredoka,system-ui;background:var(--line);color:var(--ink);bord
         <div class="foot"><input id="invUrl" readonly aria-label="Pautan permainan"><button id="invCopy">Salin</button></div>
         <div class="foot"><button class="alt" id="invShare">Kongsi…</button></div>
         <p class="dim" style="margin:0;font-size:11px">Rakan perlu dibenarkan membuka permainan ini. Pemilik boleh berkongsinya melalui menu Share di claude.ai.</p>
+      </div>
+      <div class="pbox" id="p-trade" hidden>
+        <header><h2 id="tradeT">🤝 Trade</h2><button class="alt" data-close>Tutup</button></header>
+        <div id="tradeBody"></div>
       </div>
       <div class="pbox" id="p-set" hidden>
         <header><h2>Tetapan</h2><button class="alt" data-close>Tutup</button></header>
@@ -2128,7 +2146,7 @@ function update(dt) {
   if (started && !me.dead && keys.has('KeyT') && !tHeld) { tHeld = true; usePotion(null, true); }
   if (!keys.has('KeyT')) tHeld = false;
   if (started && !me.dead) autoTick(dt);
-  if (started) duelTick(dt);
+  if (started) { duelTick(dt); tradeTick(); }
   tgtTick(dt); tipsTick(dt);
   for (const k in me.scd) me.scd[k] = Math.max(0, me.scd[k] - dt);
   if (keys.has('KeyQ')) cam.yaw += dt * 2;
@@ -2257,7 +2275,7 @@ function sendPres(force) {
   if (pend.length) { hitK++; hitArr = { k: hitK, l: pend.splice(0, 16) }; }
   const p = {
     v: V, n: me.n, c: me.c, wp: me.wp, g: me.g, e: (t => [t.wt, t.ht, t.bt, t.st, t.wu, t.bu, t.hu, t.su])(eqTiers(me.eq)), x: r2(me.x), y: r2(me.y), f: r2(me.face), lv: me.lv, hp: me.dead ? 0 : Math.ceil(me.hp), mhp: mhp(), s: mySince,
-    gt: me.gait || 0, ...duelPres(), a: [atkK, atkTgt], sk: skEvt, hl: hlEvt, h: hitArr, chat: chatObj,
+    gt: me.gait || 0, ...duelPres(), ...tradePres(), a: [atkK, atkTgt], sk: skEvt, hl: hlEvt, h: hitArr, chat: chatObj,
     w: isHost ? { m: mons.map(m => [Math.round(m.x * 10) / 10, Math.round(m.y * 10) / 10, Math.ceil(m.hp), m.dead ? 1 : 0]) } : null
   };
   const js = JSON.stringify(p);
@@ -2324,7 +2342,7 @@ function onPeers(ch) {
     const mk = o.c + o.wp + o.g + e.join(',');
     if (o.mk !== mk) { if (o.mesh) scene.remove(o.mesh); o.mesh = makeHuman(o.c, o.wp, (ih(o.n.length, o.lv, 2) * 4) | 0, { wt: e[0], ht: e[1], bt: e[2], st: e[3], wu: e[4], bu: e[5], hu: e[6], su: e[7], g: o.g }); o.mesh.position.set(o.dx, 0, o.dy); scene.add(o.mesh); o.mk = mk; }
     o.gait = pr.gt === 1 || pr.gt === 2 ? pr.gt : 0;
-    duelPeer(p.peer, o, pr, fresh);
+    duelPeer(p.peer, o, pr, fresh); tradePeer(p.peer, o, pr, fresh);
     if (fresh) { if (started) sys(`${o.n} masuk ke hutan.`); }
     else {
       if (pr.chat && pr.chat.k !== o.chatK) { o.chatK = pr.chat.k; const t = clean(pr.chat.t, 80); if (t) { o.bubble = t; o.bubbleAt = now; logLine(o.n, o.c, t); } }
@@ -2365,6 +2383,7 @@ function renderOnline() {
   for (const [peer, o] of others) {
     const el = li(o.n, `Lv ${o.lv} ${WP[o.wp].n}${o.du ? ' · sedang duel' : ''}`, o.c);
     if (started && !o.du) { const b = document.createElement('button'); b.className = 'duelMini'; b.textContent = '⚔ Duel'; b.title = `Cabar ${o.n} berduel`; b.addEventListener('click', () => requestDuel(peer)); el.append(b); }
+    if (started) { const b = document.createElement('button'); b.className = 'duelMini trade'; b.textContent = '🤝 Trade'; b.title = `Trade dengan ${o.n}`; b.addEventListener('click', () => requestTrade(peer)); el.append(b); }
     rows.push(el);
   }
   if (!rows.length) rows.push(li('Belum ada sesiapa', '', null, true));
@@ -3627,7 +3646,7 @@ function duelTick(dt) {
     if (!specRings.has(key)) { const m = arenaMesh(o.du[0], o.du[1], true); scene.add(m); specRings.set(key, m); }
   }
   for (const [k, m] of specRings) { if (!want.has(k)) { scene.remove(m); specRings.delete(k); } else animArena(m, dt); }
-  if ((duelTick.n = (duelTick.n || 0) + dt) > 0.4) { duelTick.n = 0; renderDuelBtn(); }
+  if ((duelTick.n = (duelTick.n || 0) + dt) > 0.4) { duelTick.n = 0; renderDuelBtn(); renderTradeBtn(); }
 }
 function renderDuelBtn() {
   if (!duelBtn) return;
@@ -3640,6 +3659,182 @@ function renderDuelBtn() {
 duelBtn.addEventListener('click', () => {
   if (duel.st === 1) { cancelDuelAsk('Cabaran duel dibatalkan.'); return; }
   const p = duelBtn.dataset.peer; if (p) requestDuel(p);
+});
+// ===================== Trade (pertukaran barang & syiling antara pemain) =====================
+// Aliran: minta → lawan setuju → kedua-dua tawar barang/syiling → kedua-dua KUNCI → kedua-dua TUKAR → pertukaran berlaku
+const TRADE_KINDS = new Set(['mat', 'up', 'bless', 'wp', 'hat', 'body', 'shoe']), TRADE_MAX = 8, TRADE_NEAR = 10;
+const tr = { st: 0, op: null, k: 0, askT: 0, mine: [], gold: 0, rev: 0, lock: false, conf: false, cf: -1, done: false };
+let tqOut = null, taOut = null, trK = 0;
+const pTrade = P('p-trade'), tradeBtn = P('tradeBtn');
+ALLP.push(pTrade);
+const trOpp = () => tr.st === 2 ? others.get(tr.op) : null;
+// Data dalam presence: hanya barang yang ditawarkan (bukan indeks beg pemain lain)
+function tradePres() {
+  return { tq: tqOut, ta: taOut, tr: tr.st === 2 ? { to: tr.op, k: tr.k, it: tr.mine.map(m => { const s = me.inv[m.i]; const a = [s.id, m.q]; if (s.u) a.push(s.u); if (s.b) { if (a.length < 3) a.push(0); a.push(s.b); } return a; }), g: tr.gold, rev: tr.rev, lock: tr.lock ? 1 : 0, conf: tr.conf ? 1 : 0, cf: tr.cf, done: tr.done ? 1 : 0 } : null };
+}
+// Tawaran lawan (disemak supaya selamat)
+function cleanOffer(o) {
+  if (!o || !Array.isArray(o.it)) return { it: [], g: 0 };
+  const it = [];
+  for (const a of o.it.slice(0, TRADE_MAX)) {
+    if (!Array.isArray(a)) continue; const id = a[0], x = ITEMS[id];
+    if (!x || !TRADE_KINDS.has(x.k)) continue;
+    const st = STACK(x), q = st ? clamp(a[1] | 0, 1, SMAX(x)) : 1, u = st ? 0 : upCap(a[2]), b = st ? null : cleanBless(a[3], x.k);
+    it.push({ id, q, u, b });
+  }
+  return { it, g: Number.isFinite(o.g) ? clamp(Math.floor(o.g), 0, 1e12) : 0 };
+}
+function requestTrade(peer) {
+  const o = others.get(peer);
+  if (!started || me.dead || !o) return;
+  if (tr.st) { if (tr.st === 2) openTradePanel(); else toast('Menunggu jawapan trade…'); return; }
+  if (typeof inDuel === 'function' && inDuel()) { toast('Tidak boleh trade semasa duel'); return; }
+  if (dist(o.dx, o.dy, me.x, me.y) > TRADE_NEAR) { toast(`Dekati ${o.n} (dalam ${TRADE_NEAR} m) untuk trade`); return; }
+  trK = (trK + 1 + ((Math.random() * 1000) | 0)) % 1e6;
+  Object.assign(tr, { st: 1, op: peer, k: trK, askT: now + 20000 });
+  tqOut = { to: peer, k: trK }; sendPres(true);
+  sys(`Permintaan trade dihantar kepada ${o.n}. Menunggu persetujuan…`); toast(`Menunggu ${o.n} bersetuju trade…`); renderTradeBtn();
+}
+function startTrade(peer, k) {
+  Object.assign(tr, { st: 2, op: peer, k, mine: [], gold: 0, rev: 1, lock: false, conf: false, cf: -1, done: false, t0: now, sig: '' });
+  tqOut = null; tr.their = { it: [], g: 0, rev: 0, lock: 0, conf: 0, cf: -1 };
+  const o = others.get(peer); sys(`🤝 Trade dengan ${o ? o.n : 'pemain'} dibuka.`);
+  sendPres(true); openTradePanel(); renderTradeBtn();
+}
+function endTrade(msg) {
+  const was = tr.st; tr.st = 0; tr.op = null; tr.mine = []; tr.gold = 0; tr.lock = tr.conf = false; tqOut = null;
+  pTrade.hidden = true; syncPanels(); if (was && msg) { sys(msg); toast(msg); }
+  sendPres(true); renderTradeBtn();
+}
+// Dipanggil dari onPeers untuk setiap pemain lain
+function tradePeer(peer, o, pr, fresh) {
+  const tq = pr.tq && typeof pr.tq === 'object' ? pr.tq : null;
+  if (fresh) { o.tqk = tq && tq.k; return; }
+  if (!myPeer || !started) return;
+  // 1) Permintaan masuk
+  if (tq && tq.to === myPeer && tq.k !== o.tqk) {
+    o.tqk = tq.k; const k = tq.k;
+    if (tr.st || me.dead || (typeof inDuel === 'function' && inDuel())) { taOut = { to: peer, k, ok: 0 }; sendPres(true); }
+    else askDlg({ title: '🤝 Permintaan Trade', text: `${o.n} (Lv ${o.lv}) mahu bertukar barang dengan anda. Terima?`, ok: 'Terima', no: 'Tolak',
+      onOk: () => {
+        const q = others.get(peer);
+        if (!q || !q.tqLive || q.tqLive.k !== k) { toast('Permintaan sudah tamat'); return; }
+        if (tr.st) { toast('Anda sedang dalam trade lain'); return; }
+        taOut = { to: peer, k, ok: 1 }; startTrade(peer, k);
+      },
+      onNo: () => { taOut = { to: peer, k, ok: 0 }; sendPres(true); } });
+  }
+  o.tqLive = tq && tq.to === myPeer ? tq : null;
+  // 2) Jawapan kepada permintaan saya
+  const ta = pr.ta;
+  if (tr.st === 1 && tr.op === peer && ta && ta.to === myPeer && ta.k === tr.k) {
+    tqOut = null;
+    if (ta.ok) startTrade(peer, tr.k); else { endTrade(`${o.n} menolak permintaan trade.`); }
+  }
+  if (tr.st !== 2 || tr.op !== peer) return;
+  // 3) Tawaran lawan
+  const t = pr.tr;
+  if (!t || t.to !== myPeer || t.k !== tr.k) { if (tr.done) return; if (tr.their.rev > 0 || now - tr.t0 > 8000) endTrade(`${o.n} membatalkan trade.`); return; }
+  const off = cleanOffer(t), rev = t.rev | 0;
+  const sig = JSON.stringify([t.it, t.g, rev, t.lock, t.conf, t.cf, t.done]), was = tr.sig;
+  if (rev !== tr.their.rev && (tr.lock || tr.conf)) { tr.lock = false; tr.conf = false; tr.cf = -1; sendPres(true); }   // tawaran lawan berubah: buka kunci saya
+  tr.their = { ...off, rev, lock: t.lock ? 1 : 0, conf: t.conf ? 1 : 0, cf: t.cf | 0, done: t.done ? 1 : 0 };
+  tr.sig = sig;
+  tryFinish();
+  if (sig !== was && !pTrade.hidden) renderTrade();   // lukis semula hanya bila tawaran lawan berubah
+}
+// Syarat: kedua-dua kunci & sahkan, dan pengesahan setiap pihak merujuk versi tawaran terkini pihak lain
+function tryFinish() {
+  const T = tr.their; if (tr.done || !tr.lock || !tr.conf || !T.lock || !T.conf) return;
+  if (tr.cf !== T.rev || T.cf !== tr.rev) return;
+  // semak semula barang saya masih ada
+  for (const m of tr.mine) { const s = me.inv[m.i]; if (!s || s.id !== m.id || s.q < m.q) { tr.lock = tr.conf = false; tr.rev++; toast('Barang tawaran berubah, sila kunci semula'); sendPres(true); return; } }
+  if (me.gold < tr.gold) { tr.lock = tr.conf = false; tr.rev++; sendPres(true); return; }
+  // laksana: keluarkan barang saya, terima barang lawan
+  const give = tr.mine.map(m => ({ ...me.inv[m.i], q: m.q }));
+  for (const m of [...tr.mine].sort((a, b) => b.i - a.i)) { const s = me.inv[m.i]; s.q -= m.q; if (!STACK(ITEMS[s.id]) || s.q <= 0) me.inv[m.i] = null; }
+  me.gold -= tr.gold; me.gold += T.g;
+  let lost = 0; for (const x of T.it) if (!addToBag(x.id, x.q, x.u, x.b)) lost++;
+  tr.done = true; sendPres(true);
+  const o = others.get(tr.op), n = o ? o.n : 'pemain';
+  const gotTxt = [...T.it.map(x => `${itemName(x.id, x.u)}${x.q > 1 ? ' ×' + fmt(x.q) : ''}`), T.g ? `${fmt(T.g)} syiling` : ''].filter(Boolean).join(', ') || 'tiada';
+  const gaveTxt = [...give.map(x => `${itemName(x.id, x.u)}${x.q > 1 ? ' ×' + fmt(x.q) : ''}`), tr.gold ? `${fmt(tr.gold)} syiling` : ''].filter(Boolean).join(', ') || 'tiada';
+  boxLine([['🤝 Trade dengan ' + n + ' berjaya. Dapat: ', '#7be08a'], [gotTxt, '#ffe27a'], [' · Beri: ', '#9fc2bd'], [gaveTxt, '#ffb0a0']]);
+  if (lost) boxLine([[`Beg penuh: ${lost} barang tidak dapat disimpan`, '#ff7a6a']]);
+  save(true); renderBar(); refreshPanels();
+  setTimeout(() => endTrade(`🤝 Trade dengan ${n} selesai.`), 1200);
+}
+const slotsNeeded = () => tr.their.it.length;
+const freeAfter = () => me.inv.filter(s => !s).length + tr.mine.filter(m => { const s = me.inv[m.i]; return s && (s.q === m.q); }).length;
+function changed() { tr.rev++; tr.lock = false; tr.conf = false; tr.cf = -1; sendPres(true); renderTrade(); }
+function addOffer(i) {
+  const s = me.inv[i]; if (!s || tr.lock) return; const it = ITEMS[s.id];
+  if (!TRADE_KINDS.has(it.k)) { toast('Barang ini tidak boleh ditukar'); return; }
+  if (tr.mine.some(m => m.i === i)) { toast('Sudah ditawarkan'); return; }
+  if (tr.mine.length >= TRADE_MAX) { toast(`Maksimum ${TRADE_MAX} barang`); return; }
+  if (STACK(it) && s.q > 1) askDlg({ icon: itemIcon(s.id), title: `Tawar ${it.n}`, max: s.q, ok: 'Tawar', textQ: q => `${fmt(q)} × ${it.n} akan ditawarkan.`, onOk: q => { if (me.inv[i] !== s) return; tr.mine.push({ i, id: s.id, q: clamp(q, 1, s.q) }); changed(); } });
+  else { tr.mine.push({ i, id: s.id, q: s.q }); changed(); }
+}
+function openTradePanel() { if (!started || tr.st !== 2) return; for (const q of ALLP) if (q !== pTrade) q.hidden = true; pTrade.hidden = false; renderTrade(); syncPanels(); }
+function offerGrid(list, mine) {
+  const g = E('div', 'grid trg');
+  for (let j = 0; j < TRADE_MAX; j++) {
+    const m = list[j];
+    if (!m) { g.append(slotEl(null)); continue; }
+    const s = mine ? me.inv[m.i] : m;
+    const el = slotEl(m.id, m.q, '', () => itemTip(m.id, 'bag', s && s.u, s && s.b), mine ? () => { if (tr.lock) return; tr.mine.splice(j, 1); changed(); } : null, s && s.u, false, s && s.b);
+    g.append(el);
+  }
+  return g;
+}
+function renderTrade() {
+  const o = trOpp(); if (!o) return;
+  const body = P('tradeBody'), T = tr.their;
+  P('tradeT').textContent = `🤝 Trade dengan ${o.n}`;
+  const colMe = E('div', 'tcol' + (tr.lock ? ' locked' : '')), colOp = E('div', 'tcol' + (T.lock ? ' locked' : ''));
+  colMe.append(E('h3', null, `Anda ${tr.lock ? '🔒' : ''}${tr.conf ? ' ✔' : ''}`), offerGrid(tr.mine, true));
+  const gr = E('div', 'tgold'), gi = E('input'); gi.type = 'number'; gi.min = '0'; gi.max = String(me.gold); gi.value = String(tr.gold); gi.disabled = tr.lock; gi.setAttribute('aria-label', 'Syiling untuk ditawarkan');
+  gi.addEventListener('change', () => { tr.gold = clamp(Math.floor(+gi.value || 0), 0, me.gold); changed(); });
+  gr.append(E('span', null, '🪙 Syiling'), gi, E('small', 'dim', `ada ${fmt(me.gold)}`)); colMe.append(gr);
+  colOp.append(E('h3', null, `${o.n} ${T.lock ? '🔒' : ''}${T.conf ? ' ✔' : ''}`), offerGrid(T.it, false), E('div', 'tgold', `🪙 ${fmt(T.g)} syiling`));
+  const cols = E('div', 'tcols'); cols.append(colMe, colOp);
+  const need = slotsNeeded(), free = freeAfter();
+  const st = E('p', 'tstat', !tr.lock ? 'Tambah barang dari beg di bawah, kemudian tekan Kunci.' : !T.lock ? `Menunggu ${o.n} mengunci tawaran…` : !tr.conf ? 'Kedua-dua sudah kunci. Semak tawaran, kemudian tekan Tukar.' : !T.conf ? `Menunggu ${o.n} menekan Tukar…` : 'Menukar…');
+  if (need > free) st.textContent = `Beg tidak cukup ruang: perlu ${need} slot kosong.`;
+  const lockB = E('button', tr.lock ? 'alt' : null, tr.lock ? 'Buka kunci' : '🔒 Kunci');
+  lockB.addEventListener('click', () => { if (!tr.lock && need > free) { toast(`Kosongkan ${need - free} slot beg dahulu`); return; } tr.lock = !tr.lock; tr.conf = false; tr.cf = -1; sendPres(true); renderTrade(); });
+  const okB = E('button', null, '🤝 Tukar'); okB.disabled = !(tr.lock && T.lock) || tr.conf;
+  okB.addEventListener('click', () => { tr.conf = true; tr.cf = T.rev; sendPres(true); tryFinish(); renderTrade(); });
+  const noB = E('button', 'alt', 'Batal'); noB.addEventListener('click', () => endTrade('Trade dibatalkan.'));
+  const btns = E('div', 'tbtns'); btns.append(noB, lockB, okB);
+  // barang beg yang boleh ditawarkan
+  const bag = E('div', 'grid wide tbag');
+  me.inv.forEach((s, i) => {
+    if (!s || !TRADE_KINDS.has(ITEMS[s.id].k) || tr.mine.some(m => m.i === i)) return;
+    bag.append(slotEl(s.id, s.q, tr.lock ? 'low' : '', () => itemTip(s.id, 'bag', s.u, s.b), () => addOffer(i), s.u, false, s.b));
+  });
+  if (!bag.children.length) bag.append(E('p', 'dim span', 'Tiada barang yang boleh ditukar (bahan, batu, senjata, baju, topi, kasut).'));
+  body.replaceChildren(cols, st, btns, E('h3', null, 'Beg anda · klik untuk tawar'), bag);
+}
+function tradeTick() {
+  if (tr.st === 1 && (now > tr.askT || !others.has(tr.op))) endTrade('Permintaan trade tamat tempoh.');
+  if (tr.st === 2) {
+    const o = others.get(tr.op);
+    if (!o) endTrade('Lawan trade sudah keluar.');
+    else if (dist(o.dx, o.dy, me.x, me.y) > TRADE_NEAR * 2.5) endTrade('Trade dibatalkan: terlalu jauh.');
+  }
+}
+function renderTradeBtn() {
+  const peer = started && !tr.st ? nearestFoe() : null;
+  tradeBtn.hidden = !peer && !tr.st;
+  tradeBtn.classList.toggle('wait', tr.st === 1);
+  tradeBtn.dataset.peer = peer || '';
+  tradeBtn.title = tr.st === 2 ? 'Buka tetingkap trade' : tr.st === 1 ? 'Menunggu jawapan… (klik untuk batal)' : peer ? `Trade dengan ${others.get(peer).n}` : '';
+}
+tradeBtn.addEventListener('click', () => {
+  if (tr.st === 1) { endTrade('Permintaan trade dibatalkan.'); return; }
+  if (tr.st === 2) { openTradePanel(); return; }
+  const p = tradeBtn.dataset.peer; if (p) requestTrade(p);
 });
 // ===================== Ikon sasaran: HP raksasa + maklumat drop =====================
 const tgtEl = document.getElementById('tgt'), tgtDrop = document.getElementById('tgtDrop'), tgtIc = document.getElementById('tgtIc');
@@ -3696,7 +3891,7 @@ function hint(key, text, pri) {
   if (pri) { tipQ.unshift([key, text]); if (!tnEl.hidden && now - tipShownAt > 2500) hideTipNote(); } else tipQ.push([key, text]);
 }
 let tipShownAt = 0;
-function showTip(key, text) {
+function showTipNote(key, text) {
   tipSeen.add(key); try { localStorage.setItem(TIP_LS, JSON.stringify([...tipSeen])); } catch (e) {}
   tipShownAt = now; tnEl.querySelector('.tx').textContent = text; tnEl.classList.remove('out'); tnEl.hidden = false;
   tipUntil = now + Math.max(6000, text.length * 75); boxLine([['💡 ', null], [text, '#bfe9d8']]);
@@ -3736,7 +3931,7 @@ function tipsTick(dt) {
   if (me.lv >= 40) hint('fly', 'Lv 40: anda boleh terbang 1 meter dari tanah semasa bergerak!', 1);
   if (vis(duelBtn)) hint('duel', 'Ada pemain berdekatan. Tekan ikon ⚔ untuk mencabar duel 15 saat (perlu persetujuan kedua-dua pihak).', 1);
   if (me.x > GATE.x - 18 && me.x < GATE.x) hint('gate', 'Gerbang Neraka di hadapan. Tanah Terlarang tiada kawasan selamat dan raksasanya agresif (Lv 70–99).', 1);
-  if (tnEl.hidden && tipQ.length && now > tipGap) { const [k, t] = tipQ.shift(); if (!tipSeen.has(k)) showTip(k, t); }
+  if (tnEl.hidden && tipQ.length && now > tipGap) { const [k, t] = tipQ.shift(); if (!tipSeen.has(k)) showTipNote(k, t); }
 }
 // ===================== Peta mini =====================
 const miniBase = (() => {
